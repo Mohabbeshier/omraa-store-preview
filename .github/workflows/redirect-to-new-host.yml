@@ -1,0 +1,63 @@
+name: Redirect old link to new host
+
+# The system moved to https://ibrahim-system.github.io/omraa-store-preview/ on 2026-10-28.
+# This workflow publishes a tiny site that forwards every old URL to the same page on the new host.
+# The original files in this repo are NOT touched.
+# To undo: Settings -> Pages -> Source -> "Deploy from a branch" -> main / (root) -> Save.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      TARGET: /omraa-store-preview
+    steps:
+      - name: Build redirect site
+        run: |
+          mkdir -p _site
+          cat > _site/index.html <<EOF
+          <!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>الأمراء — تم نقل الرابط</title>
+          <script>location.replace('https://ibrahim-system.github.io' + location.pathname.replace(/^\/[^/]+/, '${TARGET}') + location.search + location.hash);</script>
+          <meta http-equiv="refresh" content="2;url=https://ibrahim-system.github.io${TARGET}/">
+          </head><body style="font-family:sans-serif;text-align:center;padding:40px">
+          <p>تم نقل السيستم إلى الرابط الجديد… جاري التحويل</p>
+          <p><a href="https://ibrahim-system.github.io${TARGET}/">https://ibrahim-system.github.io${TARGET}/</a></p>
+          </body></html>
+          EOF
+          cp _site/index.html _site/404.html
+          cat > _site/sw.js <<'EOF'
+          // Retires the old offline worker and sends open windows to the new host.
+          self.addEventListener('install', () => self.skipWaiting());
+          self.addEventListener('activate', (e) => e.waitUntil((async () => {
+            const keys = await caches.keys();
+            await Promise.all(keys.map((k) => caches.delete(k)));
+            await self.registration.unregister();
+            const wins = await self.clients.matchAll({ type: 'window' });
+            for (const c of wins) {
+              try { c.navigate('https://ibrahim-system.github.io' + new URL(c.url).pathname); } catch (err) {}
+            }
+          })()));
+          EOF
+          touch _site/.nojekyll
+          ls -la _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
